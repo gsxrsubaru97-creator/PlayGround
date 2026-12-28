@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%2365dde3'/%3E%3C/svg%3E" />
+  <title>Aqua Loop</title>
+  <style>
+    :html,body{margin:0;width:100%;height:100%;overflow:hidden;overscroll-behavior:none;background:#08151c;font-family:Inter,system-ui,-apple-system,sans-serif}
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    canvas{position:fixed;inset:0;width:100%;height:100%;touch-action:none}
+    #hud{position:fixed;left:0;right:0;top:0;padding:calc(18px + env(safe-area-inset-top)) 22px 0;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none;color:#effbff}
+    .brand{letter-spacing:.18em;font-weight:800;font-size:13px;text-shadow:0 2px 12px #051620}
+    .brand b{color:#62e7ef}
+    .scoreBox{text-align:right;text-shadow:0 2px 12px #051620}
+    #score{font-size:28px;font-weight:850;line-height:1}
+    #goalLabel{font-size:10px;letter-spacing:.14em;opacity:.7;margin-top:7px}
+    #panel{position:fixed;left:50%;top:50%;width:min(420px,calc(100% - 36px));transform:translate(-50%,-50%);border:1px solid rgba(164,232,236,.22);background:rgba(7,23,31,.82);backdrop-filter:blur(16px);border-radius:22px;padding:28px;text-align:center;color:#effbff;box-shadow:0 24px 70px rgba(0,0,0,.35);transition:.35s}
+    #panel.hidden{opacity:0;pointer-events:none;transform:translate(-50%,-47%) scale(.96)}
+    #panel h1{margin:4px 0 8px;font-size:30px}.eyebrow{color:#62e7ef;font-size:10px;font-weight:800;letter-spacing:.22em}#panel p{margin:0 auto 20px;color:#a7bbc2;font-size:14px;line-height:1.55;max-width:300px}
+    button{border:0;border-radius:999px;background:#65dde3;color:#092027;font-weight:850;padding:14px 24px;cursor:pointer;font-size:13px;box-shadow:0 10px 30px rgba(59,207,215,.18)}
+    #controls{position:fixed;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom));display:flex;justify-content:space-between;padding:0 22px;pointer-events:none}
+    .control{pointer-events:auto;width:68px;height:68px;border:1px solid rgba(185,239,241,.18);border-radius:50%;background:rgba(12,38,48,.42);backdrop-filter:blur(8px);display:grid;place-items:center;color:rgba(224,250,250,.8);font-size:21px;user-select:none}
+    #hint{position:fixed;bottom:calc(38px + env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);font-size:11px;color:#a8c3c8;letter-spacing:.08em;pointer-events:none;opacity:.8}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="hud"><div class="brand"><b>AQUA</b> LOOP</div><div class="scoreBox"><div id="score">0</div><div id="goalLabel">WATER / 600</div></div></div>
+  <div id="panel"><div class="eyebrow">FLOW STATE</div><h1 id="title">Guide the Flow</h1><p id="desc">Tilt or use the arrows. Carry water through the coral gates and fill the reservoir.</p><button id="start">START FLOW</button></div>
+  <div id="controls"><div class="control" id="left">◀</div><div id="hint">TILT · ARROWS · A / D</div><div class="control" id="right">▶</div></div>
+<script>
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W,H,dpr,playing=false,won=false,score=0,time=0,last=0;
+const keys={left:false,right:false};let tilt=0,emitAcc=0;
+const particles=[],bubbles=[];
+let player={x:0,y:0,vx:0,vy:0,r:20,trail:[]};
+let gates=[],reservoir={x:0,y:0,w:210,h:90};
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;ctx.setTransform(dpr,0,0,dpr,0,0);reservoir={x:W/2-95,y:H-125,w:190,h:82};if(!playing&&!gates.length)initLevel()}
+function initLevel(){player={x:W*.5,y:130,vx:0,vy:0,r:18,trail:[]};score=0;document.getElementById('score').textContent='0';gates=[];particles.length=0;bubbles.length=0;const n=Math.max(5,Math.floor(H/125));for(let i=0;i<n;i++){let y=260+i*(H-390)/Math.max(1,n-1);let side=i%2?0.28:0.72;gates.push({x:W*side+(Math.sin(i*2.1)*W*.12),y,w:86,h:18,got:false,phase:i*.8})}}
+window.addEventListener('resize',resize);resize();
+function ring(x,y,r,c){ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.strokeStyle=c;ctx.stroke()}
+function spawn(){for(let i=0;i<3;i++)particles.push({x:player.x+(Math.random()-0.5)*18,y:player.y+(Math.random()-0.5)*14,vx:(Math.random()-0.5)*18,vy:30+Math.random()*20,r:2+Math.random()*4,life:1});emitAcc-=1}
+window.addEventListener('keydown',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=true;if(['ArrowRight','d','D'].includes(e.key))keys.right=true;if(e.key===' '&&!playing)start()});
+window.addEventListener('keyup',e=>{if(['ArrowLeft','a','A'].includes(e.key))keys.left=false;if(['ArrowRight','d','D'].includes(e.key))keys.right=false});
+function bindTouch(el,key){el.addEventListener('pointerdown',e=>{e.prevent();keys[key]=true});el.addEventListener('pointerup',()=>keys[key]=false);el.addEventListener('pointercancel',()=>keys[key]=false)}bindTouch(document.getElementById('left'),'left');bindTouch(document.getElementById('right'),'right');
+window.addEventListener('deviceorientation',e=>{if(e.gamma!=null)tilt=Math.max(-1,Math.min(1,e.gamma/25))});
+async function start(){if(typeof DeviceOrientationEvent!==undefined&&DeviceOrientationEvent.requestPermission){try{await DeviceOrientationEvent.requestPermission()}catch(e){}}playing=true;won=false;initLevel();document.getElementById('panel').classList.add('hidden')}
+document.getElementById('start').addEventListener('click',start);
+function finish(win){playing=false;won=win;let p=document.getElementById('panel');document.getElementById('title').textContent=win?'Reservoir Filled':'The Flow Escaped';document.getElementById('desc').textContent=win?`Beautiful run — ${score} water collected. Ready for another?`:'Keep the water inside the chamber and aim for every glowing gate.';document.getElementById('start').textContent=win?'FLOW AGAIN':'TRY AGAIN';p.classList.remove('hidden')}
+function update(dt){time+=dt;let input=(keys.left?-1:0)+(keys.right?1:0)+tilt;player.vx+=input*260*dt;player.vx*=Math.pow(.985,dt*60);player.vy+=22*dt;player.vy=Math.min(player.vy,170);player.x+=player.vx*dt;player.y+=player.vy*dt;if(player.x<24){player.x=24;player.vx*=-.45}if(player.x>W-24){player.x=W-24;player.vx*=-.45}if(player.y<20){player.y=20;player.vy=Math.abs(player.vy)*.3}player.trail.unshift({x:player.x,y:player.y});if(player.trail.length>16)player.trail.pop();emitAcc+=dt*20;if(emitAcc>1)spawn();for(let i=particles.length-1;i>=0;i--){let p=particles[i];p.vy+=380*dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vx*=.99;p.life-=dt*.38;if(p.y>H-42)p.life=0;if(p.y>reservoir.y&&p.x>reservoir.x&&p.x<reservoir.x+reservoir.w){p.life=0;score=Math.min(600,score+2);document.getElementById('score').textContent=score;if(score>=600)finish(true)}if(p.life<=0)particles.splice(i,1)}for(let g of gates){if(!g.got&&Math.abs(player.x-g.x)<g.w*.5&&Math.abs(player.y-g.y)<32){g.got=true;score=Math.min(600,score+20);document.getElementById('score').textContent=score}g.phase+=dt}if(player.y>H-20)finish(false);if(Math.random()<.015)bubbles.push({x:reservoir.x+10+Math.random()*(reservoir.w-20),y:reservoir.y+reservoir.h-10,r:2+Math.random()*5,a:1})}
+function draw(){ctx.clearRect(0,0,W,H);let bg=ctx.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#071a22');bg.addColorStop(.55,'#0a2028');bg.addColorStop(1,'#09191f');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);ctx.globalAlpha=.12;ctx.strokeStyle='#8bdbe0';ctx.lineWidth=1;for(let y=90;y<H;y+=68){ctx.beginPath();ctx.moveTo(0,y+Math.sin(time+y)*4);for(let x=0;x<=W;x+=24)ctx.lineTo(x,y+Math.sin(x*.012+time*.8+y)*5);ctx.stroke()}ctx.globalAlpha=1;
+// reservoir
+ctx.fillStyle='rgba(4,18,23,.95)';ctx.beginPath();ctx.moveTo(reservoir.x-16,reservoir.y-20);ctx.lineTo(reservoir.x,reservoir.y);ctx.lineTo(reservoir.x,reservoir.w/0-reservoir.w/0,reservoir.y);ctx.fill();ctx.fillStyle='#06151a';ctx.fillRect(reservoir.x-18,reservoir.y+8,reservoir.w+36,reservoir.h);ctx.fillStyle='rgba(64,191,198,.18)';ctx.fillRect(reservoir.x,reservoir.y+20,reservoir.w,reservoir.h-20);ctx.strokeStyle='#79c9cc';ctx.globalAlpha=.45;ctx.strokeRect(reservoir.x,reservoir.y+8,reservoir.w,reservoir.h);ctx.globalAlpha=1;
+// gates
+for(let g of gates){ctx.save();ctx.translate(g.x,g.y);ctx.rotate(Math.sin(g.phase)*.025);ctx.fillStyle=g.got?'rgba(91,223,220,.75)':'rgba(104,150,152,.58)';ctx.beginPath();ctx.ellipse(-g.w*.5,0,g.h*.7,g.h*.55,0,0,Math.PI*2);ctx.ellipse(g.w*.5,0,g.h*.7,g.h*.55,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=g.got?'#a1fff0':'#9ac4c4';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(-g.w*.5,0);ctx.quadraticCurveTo(0,-22-g.phase*0, g.w*.5,0);ctx.stroke();ctx.restore()}
+// particles
+for(let p of particles){ctx.globalAlpha=Math.max(0,p.life);ctx.fillStyle='#63d9df';ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;
+// player glow and trail
+for(let i=player.trail.length-1;i>=0;i--){let t=player.trail[i],a=(1-i/player.trail.length)*.18;ctx.globalAlpha=a;ctx.fillStyle='#70e6e8';ctx.beginPath();ctx.arc(t.x,t.y,player.r*(1-i/22),0,Math.PI*2);ctx.fill()}ctx.globalAlpha=1;let grd=ctx.createRadialGradient(player.x-5,player.y-7,2,player.x,player.y,28);grd.addColorStop(0,'#dffff7');grd.addColorStop(.35,'#76e6df');grd.addColorStop(1,'#2ba3ad');ctx.fillStyle=grd;ctx.beginPath();ctx.arc(player.x,player.y,player.r,0,Math.PI*2);ctx.fill();ring(player.x,player.y,player.r+3,'rgba(185,255,248,.45)');
+for(let i=bubbles.length-1;i>=0;i--){let b=bubbles[i];b.y-=.35;b.a-=.006;ctx.globalAlpha=Math.max(0,b.a);ctx.strokeStyle='#77dce0';ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.stroke();if(b.a<=0)bubbles.splice(i,1)}ctx.globalAlpha=1;
+}
+function loop(ts){let dt=Math.min(.033,(ts-last)/1000||0);last=ts;if(playing)update(dt);draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+</script>
+</body>
+</html>
